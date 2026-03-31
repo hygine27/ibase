@@ -19,6 +19,7 @@ from apps.service.ibase_gateway.http_api import create_gateway_http_app
 from apps.service.ibase_job_runner.bootstrap import build_service_job_runner_runtime
 from apps.service.ibase_reconcile.bootstrap import build_service_reconcile_runtime
 from ibase.domain import PipelineRunStage, PipelineRunStatus, SyncStatus
+from ibase.domain import build_evidence_identity
 from ibase.gw import encode_chunk_push_request
 from ibase.jr import (
     PROJECTION_MISSING_ERROR_CODE,
@@ -58,6 +59,11 @@ def _required_env(name: str) -> str:
     if not value:
         pytest.skip(f"{name} is required for live integration tests")
     return value
+
+
+def _optional_env(name: str) -> str | None:
+    value = os.getenv(name)
+    return value or None
 
 
 def _redis_queue_depth(redis_client, queue_name: str) -> int:
@@ -129,11 +135,13 @@ def live_services():
     database_url = _required_env("IBASE_LIVE_DATABASE_URL")
     redis_url = _required_env("IBASE_LIVE_REDIS_URL")
     qdrant_url = _required_env("IBASE_LIVE_QDRANT_URL")
+    qdrant_api_key = _optional_env("IBASE_LIVE_QDRANT_API_KEY")
     apply_schema(database_url)
     return {
         "database_url": database_url,
         "redis_url": redis_url,
         "qdrant_url": qdrant_url,
+        "qdrant_api_key": qdrant_api_key,
     }
 
 
@@ -146,7 +154,10 @@ def test_live_http_ingest_to_redis_enqueue_to_qdrant_sync(live_services, tmp_pat
     redis_client = redis.Redis.from_url(live_services["redis_url"])
     redis_client.delete(queue_name)
 
-    qdrant_client = QdrantClient(url=live_services["qdrant_url"])
+    qdrant_client = QdrantClient(
+        url=live_services["qdrant_url"],
+        api_key=live_services["qdrant_api_key"],
+    )
     if qdrant_client.collection_exists(collection_name=collection_name):
         qdrant_client.delete_collection(collection_name=collection_name)
 
@@ -155,6 +166,7 @@ def test_live_http_ingest_to_redis_enqueue_to_qdrant_sync(live_services, tmp_pat
     artifact_id = requests[0].artifact.artifact_id
     extraction_id = requests[0].artifact_extraction.extraction_id
     chunk_ids = tuple(request.chunk.chunk_id for request in requests)
+    point_ids = {chunk_id: build_evidence_identity(chunk_id).point_id for chunk_id in chunk_ids}
 
     gateway_settings = replace(
         load_gateway_settings(),
@@ -164,6 +176,7 @@ def test_live_http_ingest_to_redis_enqueue_to_qdrant_sync(live_services, tmp_pat
         sync_task_queue=queue_name,
         evidence_collection_name=collection_name,
         api_key=api_key,
+        qdrant_api_key=live_services["qdrant_api_key"],
     )
     job_runner_settings = replace(
         load_job_runner_settings(),
@@ -172,6 +185,7 @@ def test_live_http_ingest_to_redis_enqueue_to_qdrant_sync(live_services, tmp_pat
         qdrant_url=live_services["qdrant_url"],
         sync_task_queue=queue_name,
         evidence_collection_name=collection_name,
+        qdrant_api_key=live_services["qdrant_api_key"],
         dense_model=gateway_settings.dense_model,
         sparse_model=gateway_settings.sparse_model,
     )
@@ -224,6 +238,7 @@ def test_live_http_ingest_to_redis_enqueue_to_qdrant_sync(live_services, tmp_pat
 
         point_inspector = build_qdrant_point_inspector(
             live_services["qdrant_url"],
+            qdrant_api_key=live_services["qdrant_api_key"],
             client=qdrant_client,
         )
         with unit_of_work_factory() as unit_of_work:
@@ -234,7 +249,7 @@ def test_live_http_ingest_to_redis_enqueue_to_qdrant_sync(live_services, tmp_pat
                 assert stored_state.last_synced_at is not None
                 assert point_inspector.point_exists(
                     collection_name=collection_name,
-                    point_id=chunk_id,
+                    point_id=point_ids[chunk_id],
                 )
     finally:
         redis_client.delete(queue_name)
@@ -254,12 +269,15 @@ def test_live_reconcile_marks_missing_qdrant_projection(live_services, tmp_path)
     queue_name = f"ibase.sync_qdrant.live.{run_id}"
     collection_name = f"ibase_evidence_chunks_live_{run_id}"
     api_key = f"live-key-{run_id}"
-    mutated_point_id = f"missing-point-{run_id}"
+    mutated_point_id = str(uuid4())
 
     redis_client = redis.Redis.from_url(live_services["redis_url"])
     redis_client.delete(queue_name)
 
-    qdrant_client = QdrantClient(url=live_services["qdrant_url"])
+    qdrant_client = QdrantClient(
+        url=live_services["qdrant_url"],
+        api_key=live_services["qdrant_api_key"],
+    )
     if qdrant_client.collection_exists(collection_name=collection_name):
         qdrant_client.delete_collection(collection_name=collection_name)
 
@@ -269,6 +287,7 @@ def test_live_reconcile_marks_missing_qdrant_projection(live_services, tmp_path)
     extraction_id = requests[0].artifact_extraction.extraction_id
     chunk_ids = tuple(request.chunk.chunk_id for request in requests)
     target_chunk_id = chunk_ids[0]
+    target_point_id = build_evidence_identity(target_chunk_id).point_id
 
     gateway_settings = replace(
         load_gateway_settings(),
@@ -278,6 +297,7 @@ def test_live_reconcile_marks_missing_qdrant_projection(live_services, tmp_path)
         sync_task_queue=queue_name,
         evidence_collection_name=collection_name,
         api_key=api_key,
+        qdrant_api_key=live_services["qdrant_api_key"],
     )
     job_runner_settings = replace(
         load_job_runner_settings(),
@@ -286,6 +306,7 @@ def test_live_reconcile_marks_missing_qdrant_projection(live_services, tmp_path)
         qdrant_url=live_services["qdrant_url"],
         sync_task_queue=queue_name,
         evidence_collection_name=collection_name,
+        qdrant_api_key=live_services["qdrant_api_key"],
     )
     reconcile_settings = replace(
         load_reconcile_settings(),
@@ -293,6 +314,7 @@ def test_live_reconcile_marks_missing_qdrant_projection(live_services, tmp_path)
         redis_url=live_services["redis_url"],
         qdrant_url=live_services["qdrant_url"],
         evidence_collection_name=collection_name,
+        qdrant_api_key=live_services["qdrant_api_key"],
         reconcile_recent_window_minutes=60,
         point_audit_window_hours=24,
         batch_size=50,
@@ -345,11 +367,12 @@ def test_live_reconcile_marks_missing_qdrant_projection(live_services, tmp_path)
 
         point_inspector = build_qdrant_point_inspector(
             live_services["qdrant_url"],
+            qdrant_api_key=live_services["qdrant_api_key"],
             client=qdrant_client,
         )
         assert point_inspector.point_exists(
             collection_name=collection_name,
-            point_id=target_chunk_id,
+            point_id=target_point_id,
         )
         assert not point_inspector.point_exists(
             collection_name=collection_name,
@@ -387,7 +410,10 @@ def test_live_timeout_reclaimer_marks_sync_failed_and_closes_running_run(
     redis_client = redis.Redis.from_url(live_services["redis_url"])
     redis_client.delete(queue_name)
 
-    qdrant_client = QdrantClient(url=live_services["qdrant_url"])
+    qdrant_client = QdrantClient(
+        url=live_services["qdrant_url"],
+        api_key=live_services["qdrant_api_key"],
+    )
     if qdrant_client.collection_exists(collection_name=collection_name):
         qdrant_client.delete_collection(collection_name=collection_name)
 
@@ -406,6 +432,7 @@ def test_live_timeout_reclaimer_marks_sync_failed_and_closes_running_run(
         sync_task_queue=queue_name,
         evidence_collection_name=collection_name,
         api_key=api_key,
+        qdrant_api_key=live_services["qdrant_api_key"],
     )
     job_runner_settings = replace(
         load_job_runner_settings(),
@@ -414,6 +441,7 @@ def test_live_timeout_reclaimer_marks_sync_failed_and_closes_running_run(
         qdrant_url=live_services["qdrant_url"],
         sync_task_queue=queue_name,
         evidence_collection_name=collection_name,
+        qdrant_api_key=live_services["qdrant_api_key"],
     )
     reconcile_settings = replace(
         load_reconcile_settings(),
@@ -421,6 +449,7 @@ def test_live_timeout_reclaimer_marks_sync_failed_and_closes_running_run(
         redis_url=live_services["redis_url"],
         qdrant_url=live_services["qdrant_url"],
         evidence_collection_name=collection_name,
+        qdrant_api_key=live_services["qdrant_api_key"],
         sync_timeout_seconds=600,
         batch_size=50,
     )

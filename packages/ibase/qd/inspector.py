@@ -38,11 +38,12 @@ class QdrantPointInspector:
 def build_qdrant_point_inspector(
     qdrant_url: str,
     *,
+    qdrant_api_key: str | None = None,
     client: Any | None = None,
 ) -> QdrantPointInspector:
     """Build the remote Qdrant inspector with injectable client."""
 
     if client is None:
         QdrantClient = _import_qdrant()
-        client = QdrantClient(url=qdrant_url)
+        client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key)
     return QdrantPointInspector(client=client)

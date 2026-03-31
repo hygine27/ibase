@@ -13,6 +13,7 @@ from ibase.contracts import (
     EntityRelationRecord,
     RequestMetadata,
 )
+from ibase.domain import build_evidence_identity
 from ibase.gw import GatewayIngestService, InMemorySyncTaskQueue
 from ibase.pg import InMemoryIngestRepository, InMemoryIngestUnitOfWork
 from ibase.qd import ProjectionRecipe
@@ -127,4 +128,4 @@ def test_job_runner_runtime_handles_sync_payload_through_thin_adapter():
     assert response["chunk_id"] == "chunk-001"
     assert response["status"] == "synced"
     assert response["claimed"] is True
-    assert writer.projections[0].point_id == "chunk-001"
+    assert writer.projections[0].point_id == build_evidence_identity("chunk-001").point_id

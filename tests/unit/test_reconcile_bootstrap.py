@@ -18,8 +18,9 @@ def test_build_service_reconcile_runtime_wires_remote_adapters(monkeypatch):
         captured["database_url"] = database_url
         return lambda: InMemoryIngestUnitOfWork(repository)
 
-    def fake_point_inspector_builder(qdrant_url: str):
+    def fake_point_inspector_builder(qdrant_url: str, *, qdrant_api_key):
         captured["qdrant_url"] = qdrant_url
+        captured["qdrant_api_key"] = qdrant_api_key
         return point_inspector
 
     monkeypatch.setattr(
@@ -39,6 +40,7 @@ def test_build_service_reconcile_runtime_wires_remote_adapters(monkeypatch):
     assert runtime.settings is settings
     assert captured["database_url"] == settings.database_url
     assert captured["qdrant_url"] == settings.qdrant_url
+    assert captured["qdrant_api_key"] == settings.qdrant_api_key
     assert runtime.reconcile_service.point_inspector is point_inspector
     assert runtime.reconcile_service.projection_recipe.collection_name == (
         settings.evidence_collection_name

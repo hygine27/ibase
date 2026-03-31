@@ -105,6 +105,8 @@ def _infer_source_kind(relative_path: str) -> tuple[str, str]:
         return "onepage_industry", "onepage"
     if "market-intelligence" in normalized or "market_intelligence" in normalized:
         return "market_intelligence", "intelligence"
+    if "paperless" in normalized:
+        return "paperless", "paperless"
     return "markdown_note", "markdown"
 
 
@@ -624,4 +626,3 @@ def build_markdown_push_requests(
             )
         )
     return tuple(requests)
-

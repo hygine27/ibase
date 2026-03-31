@@ -9,7 +9,7 @@ import sys
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "packages"))
-sys.path.insert(0, str(PROJECT_ROOT / "apps"))
+sys.path.insert(0, str(PROJECT_ROOT))
 
 from apps.service.ibase_reconcile import create_reconcile_runtime
 

@@ -20,7 +20,10 @@ def build_service_reconcile_runtime(settings: ReconcileAppSettings) -> Reconcile
             sparse_model=settings.sparse_model,
             collection_name=settings.evidence_collection_name,
         ),
-        point_inspector=build_qdrant_point_inspector(settings.qdrant_url),
+        point_inspector=build_qdrant_point_inspector(
+            settings.qdrant_url,
+            qdrant_api_key=settings.qdrant_api_key,
+        ),
     )
 
 

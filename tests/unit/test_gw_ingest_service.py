@@ -15,8 +15,9 @@ from ibase.contracts import (
     EntityRelationRecord,
     RequestMetadata,
 )
-from ibase.domain.sync_state import SyncStateRecord, SyncStatus
+from ibase.domain.sync_state import SyncStateRecord, SyncStatus, build_evidence_identity
 from ibase.gw import GatewayIngestService, InMemorySyncTaskQueue, IngestConflictError
+from ibase.jr import build_claimed_sync_state
 from ibase.pg import InMemoryIngestRepository, InMemoryIngestUnitOfWork
 from ibase.qd import ProjectionRecipe
 
@@ -160,7 +161,7 @@ def test_ingest_chunk_preserves_synced_state_on_noop_replay():
         SyncStateRecord(
             chunk_id=request.chunk.chunk_id,
             collection_name=service.projection_recipe.collection_name,
-            point_id=request.chunk.chunk_id,
+            point_id=build_evidence_identity(request.chunk.chunk_id).point_id,
             projection_hash=initial.projection_hash,
             sync_status=SyncStatus.SYNCED,
             synced_projection_hash=initial.projection_hash,
@@ -186,7 +187,7 @@ def test_ingest_chunk_marks_synced_projection_stale_on_effective_update():
         SyncStateRecord(
             chunk_id="chunk-001",
             collection_name=service.projection_recipe.collection_name,
-            point_id="chunk-001",
+            point_id=build_evidence_identity("chunk-001").point_id,
             projection_hash=first.projection_hash,
             sync_status=SyncStatus.SYNCED,
             synced_projection_hash=first.projection_hash,
@@ -216,6 +217,43 @@ def test_ingest_chunk_marks_synced_projection_stale_on_effective_update():
     assert result.updated is True
     assert result.enqueued is True
     assert repository.get_sync_state("chunk-001").sync_status == SyncStatus.ENQUEUED
+    assert queue.tasks[0].chunk_id == "chunk-001"
+
+
+def test_ingest_chunk_does_not_clobber_worker_claim_when_enqueue_races_with_sync_start():
+    repository = InMemoryIngestRepository()
+
+    class FastClaimQueue(InMemorySyncTaskQueue):
+        def enqueue(self, task):  # type: ignore[override]
+            super().enqueue(task)
+            current_state = repository.get_sync_state(task.chunk_id)
+            assert current_state is not None
+            claimed_state = build_claimed_sync_state(
+                current_state,
+                claimed_at=datetime(2026, 3, 29, 12, 0, 1, tzinfo=timezone.utc),
+            )
+            assert claimed_state is not None
+            updated = repository.put_sync_state_if_version(
+                claimed_state,
+                expected_lock_version=current_state.lock_version,
+                expected_status=current_state.sync_status,
+            )
+            assert updated is True
+
+    service, repository, queue = _build_service(
+        repository=repository,
+        queue=FastClaimQueue(),
+    )
+
+    result = service.ingest_chunk(_build_request())
+
+    state = repository.get_sync_state("chunk-001")
+    assert state is not None
+    assert state.sync_status == SyncStatus.SYNCING
+    assert state.lock_version == 1
+    assert state.last_enqueued_at == datetime(2026, 3, 29, 12, 0, tzinfo=timezone.utc)
+    assert result.enqueued is True
+    assert result.sync_status == SyncStatus.SYNCING
     assert queue.tasks[0].chunk_id == "chunk-001"
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from ibase.domain.sync_state import SyncStateRecord, SyncStatus
+from ibase.domain.sync_state import SyncStateRecord, SyncStatus, build_evidence_identity
 from ibase.jr import (
     PROJECTION_HASH_MISMATCH_ERROR_CODE,
     build_claimed_sync_state,
@@ -17,7 +17,7 @@ def _build_state(**kwargs) -> SyncStateRecord:
     return SyncStateRecord(
         chunk_id="chunk-001",
         collection_name="ibase_evidence_chunks",
-        point_id="chunk-001",
+        point_id=build_evidence_identity("chunk-001").point_id,
         projection_hash="hash-001",
         sync_status=sync_status,
         **kwargs,

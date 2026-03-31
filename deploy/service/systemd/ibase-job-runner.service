@@ -1,0 +1,17 @@
+[Unit]
+Description=iBase Job Runner Worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.openclaw/workspace/projects/ibase/.env
+WorkingDirectory=%h/.openclaw/workspace/projects/ibase
+ExecStart=%h/miniconda3/envs/ibase-test/bin/python scripts/run_job_runner_worker.py worker
+Restart=always
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target

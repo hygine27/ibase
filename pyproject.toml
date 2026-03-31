@@ -7,7 +7,9 @@ name = "ibase"
 version = "0.1.0"
 description = "iBase source-side and service-side codebase"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "python-dotenv>=1.0",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

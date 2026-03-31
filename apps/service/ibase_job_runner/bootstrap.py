@@ -66,6 +66,7 @@ def build_service_job_runner_runtime(
         unit_of_work_factory=build_psycopg_unit_of_work_factory(settings.database_url),
         projection_writer=build_qdrant_projection_writer(
             settings.qdrant_url,
+            qdrant_api_key=settings.qdrant_api_key,
             dense_embedder=resolved_dense_embedder,
             sparse_embedder=resolved_sparse_embedder,
         ),

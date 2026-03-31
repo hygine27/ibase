@@ -69,3 +69,14 @@ def test_gateway_push_client_raises_clear_error_on_http_failure(monkeypatch):
 
     with pytest.raises(GatewayPushError, match="HTTP 401"):
         client.push_chunk(_build_request())
+
+
+def test_gateway_push_client_wraps_timeout_error(monkeypatch):
+    def fake_urlopen(request, timeout):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(up_http, "urlopen", fake_urlopen)
+    client = GatewayPushClient("http://gateway.service:8000", api_key="secret")
+
+    with pytest.raises(GatewayPushError, match="timed out"):
+        client.push_chunk(_build_request())

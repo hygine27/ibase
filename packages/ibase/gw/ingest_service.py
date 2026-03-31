@@ -13,7 +13,7 @@ from ibase.contracts.ingest import (
     EntityRelationRecord,
     JsonValue,
 )
-from ibase.domain.sync_state import SyncStateRecord, SyncStatus
+from ibase.domain.sync_state import SyncStateRecord, SyncStatus, build_evidence_identity
 from ibase.pg import IngestUnitOfWork
 from ibase.qd.payloads import aggregate_chunk_entity_projection
 from ibase.qd.projection import ProjectionRecipe, build_chunk_projection
@@ -157,6 +157,52 @@ class GatewayIngestService:
     projection_recipe: ProjectionRecipe
     clock: Callable[[], datetime] = utc_now
 
+    def _mark_sync_state_enqueued(
+        self,
+        *,
+        chunk_id: str,
+        baseline_state: SyncStateRecord,
+        enqueue_ts: datetime,
+    ) -> SyncStateRecord:
+        """Record enqueue without clobbering a worker claim that won the race."""
+
+        with self.unit_of_work_factory() as unit_of_work:
+            repository = unit_of_work.repository
+            current_state = repository.get_sync_state(chunk_id)
+            if current_state is None:
+                return replace(
+                    baseline_state,
+                    sync_status=SyncStatus.ENQUEUED,
+                    last_enqueued_at=enqueue_ts,
+                )
+
+            if (
+                current_state.lock_version == baseline_state.lock_version
+                and current_state.sync_status == baseline_state.sync_status
+            ):
+                target_state = replace(
+                    current_state,
+                    sync_status=SyncStatus.ENQUEUED,
+                    last_enqueued_at=enqueue_ts,
+                )
+            else:
+                target_state = replace(
+                    current_state,
+                    last_enqueued_at=enqueue_ts,
+                )
+
+            updated = repository.put_sync_state_if_version(
+                target_state,
+                expected_lock_version=current_state.lock_version,
+                expected_status=current_state.sync_status,
+            )
+            if updated:
+                unit_of_work.commit()
+                return target_state
+
+            latest_state = repository.get_sync_state(chunk_id)
+            return target_state if latest_state is None else latest_state
+
     def ingest_chunk(self, request: ChunkPushRequest) -> IngestResult:
         """Validate, persist, and schedule one normalized chunk package."""
         with self.unit_of_work_factory() as unit_of_work:
@@ -234,20 +280,10 @@ class GatewayIngestService:
                     chunk_id=request.chunk.chunk_id,
                 )
             )
-            with self.unit_of_work_factory() as unit_of_work:
-                repository = unit_of_work.repository
-                repository.upsert_sync_state(
-                    replace(
-                        sync_state,
-                        sync_status=SyncStatus.ENQUEUED,
-                        last_enqueued_at=enqueue_ts,
-                    )
-                )
-                unit_of_work.commit()
-            sync_state = replace(
-                sync_state,
-                sync_status=SyncStatus.ENQUEUED,
-                last_enqueued_at=enqueue_ts,
+            sync_state = self._mark_sync_state_enqueued(
+                chunk_id=request.chunk.chunk_id,
+                baseline_state=sync_state,
+                enqueue_ts=enqueue_ts,
             )
 
         return IngestResult(
@@ -267,12 +303,13 @@ class GatewayIngestService:
         existing: SyncStateRecord | None,
     ) -> tuple[SyncStateRecord, bool]:
         """Apply the frozen sync-state transition rules for gateway writes."""
+        identity = build_evidence_identity(chunk.chunk_id)
         if existing is None:
             return (
                 SyncStateRecord(
                     chunk_id=chunk.chunk_id,
                     collection_name=self.projection_recipe.collection_name,
-                    point_id=chunk.chunk_id,
+                    point_id=identity.point_id,
                     projection_hash=projection_hash,
                     sync_status=SyncStatus.PENDING,
                 ),
@@ -284,7 +321,7 @@ class GatewayIngestService:
                 replace(
                     existing,
                     collection_name=self.projection_recipe.collection_name,
-                    point_id=chunk.chunk_id,
+                    point_id=identity.point_id,
                     projection_hash=projection_hash,
                 ),
                 False,
@@ -299,7 +336,7 @@ class GatewayIngestService:
             replace(
                 existing,
                 collection_name=self.projection_recipe.collection_name,
-                point_id=chunk.chunk_id,
+                point_id=identity.point_id,
                 projection_hash=projection_hash,
                 sync_status=next_status,
             ),

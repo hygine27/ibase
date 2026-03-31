@@ -250,33 +250,64 @@ class JobRunnerSyncService:
                     )
                 )
 
-            claimed_state = build_claimed_sync_state(current_state, claimed_at=claimed_at)
+            claimed_state = None
+            claim_state = current_state
+            for attempt in range(2):
+                candidate = build_claimed_sync_state(claim_state, claimed_at=claimed_at)
+                if candidate is None:
+                    error_code = (
+                        "sync_claim_conflict"
+                        if attempt > 0
+                        else "sync_state_not_claimable"
+                    )
+                    error_message = (
+                        "qdrant_sync_state changed to a non-claimable state"
+                        if attempt > 0
+                        else "qdrant_sync_state is not claimable"
+                    )
+                    return ClaimLoadResult(
+                        result=SyncAttemptResult(
+                            chunk_id=chunk_id,
+                            status=SyncAttemptStatus.SKIPPED,
+                            claimed=False,
+                            sync_status=claim_state.sync_status,
+                            target_projection_hash=claim_state.projection_hash,
+                            error_code=error_code,
+                            error_message=error_message,
+                        )
+                    )
+
+                updated = repository.put_sync_state_if_version(
+                    candidate,
+                    expected_lock_version=claim_state.lock_version,
+                    expected_status=claim_state.sync_status,
+                )
+                if updated:
+                    claimed_state = candidate
+                    break
+
+                refreshed_state = repository.get_sync_state(chunk_id)
+                if refreshed_state is None:
+                    return ClaimLoadResult(
+                        result=SyncAttemptResult(
+                            chunk_id=chunk_id,
+                            status=SyncAttemptStatus.SKIPPED,
+                            claimed=False,
+                            sync_status=None,
+                            target_projection_hash=None,
+                            error_code="sync_state_missing",
+                            error_message="qdrant_sync_state row disappeared during claim",
+                        )
+                    )
+                claim_state = refreshed_state
             if claimed_state is None:
                 return ClaimLoadResult(
                     result=SyncAttemptResult(
                         chunk_id=chunk_id,
                         status=SyncAttemptStatus.SKIPPED,
                         claimed=False,
-                        sync_status=current_state.sync_status,
-                        target_projection_hash=current_state.projection_hash,
-                        error_code="sync_state_not_claimable",
-                        error_message="qdrant_sync_state is not claimable",
-                    )
-                )
-
-            updated = repository.put_sync_state_if_version(
-                claimed_state,
-                expected_lock_version=current_state.lock_version,
-                expected_status=current_state.sync_status,
-            )
-            if not updated:
-                return ClaimLoadResult(
-                    result=SyncAttemptResult(
-                        chunk_id=chunk_id,
-                        status=SyncAttemptStatus.SKIPPED,
-                        claimed=False,
-                        sync_status=current_state.sync_status,
-                        target_projection_hash=current_state.projection_hash,
+                        sync_status=claim_state.sync_status,
+                        target_projection_hash=claim_state.projection_hash,
                         error_code="sync_claim_conflict",
                         error_message="qdrant_sync_state was claimed by another worker",
                     )

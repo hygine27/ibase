@@ -29,6 +29,10 @@ class FakeResponse:
 def test_resolve_dense_vector_size_uses_known_openai_defaults():
     assert resolve_dense_vector_size("text-embedding-3-large") == 3072
     assert resolve_dense_vector_size("text-embedding-3-small") == 1536
+    assert resolve_dense_vector_size("openai/text-embedding-3-large") == 3072
+    assert resolve_dense_vector_size("openai/text-embedding-3-small") == 1536
+    assert resolve_dense_vector_size("baai/bge-m3") == 1024
+    assert resolve_dense_vector_size("BAAI/bge-m3") == 1024
 
 
 def test_resolve_dense_vector_size_requires_override_for_unknown_model():
@@ -63,6 +67,7 @@ def test_openai_compatible_dense_embedder_posts_to_embeddings_endpoint():
     assert captured["body"] == {
         "model": "text-embedding-3-small",
         "input": "hello world",
+        "encoding_format": "float",
     }
 
 
@@ -80,6 +85,20 @@ def test_openai_compatible_dense_embedder_rejects_unexpected_vector_size():
         embedder.embed("hello world")
 
 
+def test_openai_compatible_dense_embedder_surfaces_provider_error_payload():
+    embedder = OpenAICompatibleDenseEmbedder(
+        model="openai/text-embedding-3-large",
+        api_key="secret",
+        vector_size=3,
+        urlopen_impl=lambda request, timeout: FakeResponse(
+            {"error": {"message": "No successful provider responses.", "code": 404}}
+        ),
+    )
+
+    with pytest.raises(DenseEmbeddingRequestError, match="No successful provider responses"):
+        embedder.embed("hello world")
+
+
 def test_hashing_sparse_embedder_is_deterministic_and_non_empty_for_mixed_text():
     embedder = HashingSparseEmbedder(max_features=16)
 
@@ -90,3 +109,9 @@ def test_hashing_sparse_embedder_is_deterministic_and_non_empty_for_mixed_text()
     assert len(first.indices) > 0
     assert len(first.indices) == len(first.values)
     assert tuple(sorted(first.indices)) == first.indices
+    assert max(first.indices) < 16
+
+
+def test_hashing_sparse_embedder_rejects_non_positive_feature_space():
+    with pytest.raises(ValueError, match="max_features"):
+        HashingSparseEmbedder(max_features=0)

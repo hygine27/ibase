@@ -1,0 +1,15 @@
+Source-side environment
+
+Recommended conda base:
+- python=3.12
+- pip
+
+Install the iBase package from the repo checkout:
+- pip install -e .
+
+That command installs the repo itself plus these runtime dependencies:
+- python-dotenv>=1.0
+
+Runtime config template:
+- copy `deploy/source/.env.example` to repo-root `.env`
+- or set `IBASE_ENV_FILE=/absolute/path/to/source.env`

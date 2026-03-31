@@ -2,6 +2,7 @@
 
 from .clock import utc_now
 from .config import (
+    DEFAULT_ENV_FILE,
     GatewayAppSettings,
     JobRunnerAppSettings,
     ReconcileAppSettings,
@@ -16,6 +17,7 @@ from .logging import configure_logging
 
 __all__ = [
     "AppName",
+    "DEFAULT_ENV_FILE",
     "DeploymentSide",
     "GatewayAppSettings",
     "JobRunnerAppSettings",

@@ -141,3 +141,19 @@ def test_market_intelligence_prefers_whole_entry_chunk_when_short(tmp_path):
     assert requests[0].document.source_type == "market_intelligence"
     assert "销量增长 20%" in requests[0].chunk.text
 
+
+def test_build_markdown_push_requests_infers_paperless_source_type_from_path(tmp_path):
+    source_root = tmp_path / "library"
+    file_path = source_root / "paperless" / "2025-09-01" / "demo" / "full.md"
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text("# 导读\n正文\n", encoding="utf-8")
+
+    requests = build_markdown_push_requests(
+        source_root=source_root,
+        file_path=file_path,
+        producer="ibase_upstream",
+        observed_at=datetime(2026, 3, 29, tzinfo=timezone.utc),
+    )
+
+    assert requests[0].document.source_type == "paperless"
+    assert requests[0].document.source_family == "paperless"

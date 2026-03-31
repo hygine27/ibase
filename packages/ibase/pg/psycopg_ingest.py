@@ -170,7 +170,7 @@ def _map_sync_state_row(row: Mapping[str, Any]) -> SyncStateRecord:
     return SyncStateRecord(
         chunk_id=row["chunk_id"],
         collection_name=row["collection_name"],
-        point_id=row["point_id"],
+        point_id=str(row["point_id"]),
         projection_hash=row["projection_hash"],
         synced_projection_hash=row["synced_projection_hash"],
         synced_chunk_version=row["synced_chunk_version"],

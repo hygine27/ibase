@@ -1,0 +1,11 @@
+[Unit]
+Description=iBase Reconcile Recovery Cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.openclaw/workspace/projects/ibase/.env
+WorkingDirectory=%h/.openclaw/workspace/projects/ibase
+ExecStart=%h/miniconda3/envs/ibase-test/bin/python scripts/run_reconcile_cycle.py
+TimeoutStartSec=300

@@ -75,7 +75,13 @@ def test_create_gateway_http_app_registers_routes_and_runs_runtime(monkeypatch):
     monkeypatch.setattr(
         gateway_http,
         "_import_fastapi",
-        lambda: (FakeFastAPI, FakeHTTPException, object(), lambda default=None: default),
+        lambda: (
+            FakeFastAPI,
+            FakeHTTPException,
+            object(),
+            lambda default=None: default,
+            lambda default=...: default,
+        ),
     )
     monkeypatch.setattr(
         gateway_http,
@@ -114,7 +120,13 @@ def test_create_gateway_http_app_maps_ingest_errors_to_http_exception(monkeypatc
     monkeypatch.setattr(
         gateway_http,
         "_import_fastapi",
-        lambda: (FakeFastAPI, FakeHTTPException, object(), lambda default=None: default),
+        lambda: (
+            FakeFastAPI,
+            FakeHTTPException,
+            object(),
+            lambda default=None: default,
+            lambda default=...: default,
+        ),
     )
     monkeypatch.setattr(
         gateway_http,
@@ -138,7 +150,13 @@ def test_create_gateway_http_app_rejects_invalid_api_key(monkeypatch):
     monkeypatch.setattr(
         gateway_http,
         "_import_fastapi",
-        lambda: (FakeFastAPI, FakeHTTPException, object(), lambda default=None: default),
+        lambda: (
+            FakeFastAPI,
+            FakeHTTPException,
+            object(),
+            lambda default=None: default,
+            lambda default=...: default,
+        ),
     )
     monkeypatch.setattr(gateway_http, "validate_transport_payload", lambda payload: payload)
     runtime = StubRuntime(

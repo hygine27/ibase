@@ -82,6 +82,14 @@ class IngestRepository(Protocol):
 
     def upsert_sync_state(self, record: SyncStateRecord) -> None: ...
 
+    def put_sync_state_if_version(
+        self,
+        record: SyncStateRecord,
+        *,
+        expected_lock_version: int,
+        expected_status: SyncStatus,
+    ) -> bool: ...
+
     def get_pipeline_run(self, run_id: str) -> PipelineRunRecord | None: ...
 
     def upsert_pipeline_run(self, record: PipelineRunRecord) -> None: ...

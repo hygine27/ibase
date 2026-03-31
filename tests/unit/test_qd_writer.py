@@ -212,3 +212,27 @@ def test_build_qdrant_projection_writer_raises_clear_error_when_dependency_missi
             dense_embedder=FakeDenseEmbedder(),
             sparse_embedder=FakeSparseEmbedder(),
         )
+
+
+def test_build_qdrant_projection_writer_passes_api_key_to_client(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class CapturingClient:
+        def __init__(self, *, url: str, api_key: str | None = None):
+            captured["url"] = url
+            captured["api_key"] = api_key
+
+    monkeypatch.setattr(qd_writer, "_import_qdrant", lambda: (CapturingClient, FakeModels))
+
+    writer = build_qdrant_projection_writer(
+        "http://qdrant.service:6333",
+        qdrant_api_key="secret-key",
+        dense_embedder=FakeDenseEmbedder(),
+        sparse_embedder=FakeSparseEmbedder(),
+    )
+
+    assert captured == {
+        "url": "http://qdrant.service:6333",
+        "api_key": "secret-key",
+    }
+    assert isinstance(writer, qd_writer.QdrantProjectionWriter)

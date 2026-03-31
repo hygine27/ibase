@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import socket
 from typing import Any, Iterable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -14,6 +15,14 @@ from ibase.gw import encode_chunk_push_request
 
 class GatewayPushError(RuntimeError):
     """Raised when the source-side gateway push fails."""
+
+
+def is_gateway_timeout_error(exc: BaseException) -> bool:
+    """Return True when the failure is a timeout that can be retried safely."""
+
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return True
+    return isinstance(exc, GatewayPushError) and "timed out" in str(exc).lower()
 
 
 @dataclass
@@ -57,5 +66,7 @@ class GatewayPushClient:
             raise GatewayPushError(
                 f"gateway returned HTTP {exc.code}: {detail or exc.reason}"
             ) from exc
+        except (TimeoutError, socket.timeout) as exc:
+            raise GatewayPushError("gateway request timed out") from exc
         except URLError as exc:
             raise GatewayPushError(f"gateway request failed: {exc.reason}") from exc

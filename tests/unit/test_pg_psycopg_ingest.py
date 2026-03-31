@@ -6,7 +6,14 @@ import pytest
 
 import ibase.pg.psycopg_ingest as pg_psycopg
 from ibase.contracts import ChunkRecord
-from ibase.domain import PipelineRunRecord, PipelineRunStage, PipelineRunStatus, SyncStateRecord, SyncStatus
+from ibase.domain import (
+    PipelineRunRecord,
+    PipelineRunStage,
+    PipelineRunStatus,
+    SyncStateRecord,
+    SyncStatus,
+    build_evidence_identity,
+)
 from ibase.pg import (
     MissingPostgresDependencyError,
     PsycopgIngestRepository,
@@ -173,7 +180,7 @@ def test_psycopg_repository_put_sync_state_if_version_updates_matching_row():
     record = SyncStateRecord(
         chunk_id="chunk-001",
         collection_name="ibase_evidence_chunks",
-        point_id="chunk-001",
+        point_id=build_evidence_identity("chunk-001").point_id,
         projection_hash="hash-001",
         sync_status=SyncStatus.SYNCING,
         lock_version=1,

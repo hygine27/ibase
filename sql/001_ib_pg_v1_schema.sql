@@ -413,11 +413,14 @@ create index entity_relations_as_of_date_idx
 -- `syncing_started_at` is meaningful only while `sync_status = 'syncing'`.
 -- IB-JR should set it when claiming work, and clear it when transitioning to
 -- `synced` or `failed`, so finished rows do not retain stale in-flight timestamps.
+-- `point_id` is the Qdrant-facing point identity, not the business `chunk_id`.
+-- It is stored as PostgreSQL `uuid` to match Qdrant's accepted point-id types.
+-- IB-GW / IB-JR derive it deterministically from `chunk_id` via a frozen UUID5 namespace.
 
 create table public.qdrant_sync_state (
     chunk_id text primary key references public.chunks(chunk_id),
     collection_name text not null,
-    point_id text not null,
+    point_id uuid not null,
     projection_hash text not null,
     synced_projection_hash text null,
     synced_chunk_version text null,

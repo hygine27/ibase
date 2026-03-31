@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import apps.service.ibase_job_runner.bootstrap as job_runner_bootstrap
 import pytest
 from ibase.pg import InMemoryIngestRepository, InMemoryIngestUnitOfWork
@@ -30,6 +32,13 @@ class FakeProjectionWriter:
         return None
 
 
+def _isolated_job_runner_settings(monkeypatch, tmp_path):
+    monkeypatch.setenv("IBASE_ENV_FILE", str(tmp_path / "missing.env"))
+    monkeypatch.delenv("IBASE_DENSE_EMBEDDING_API_KEY", raising=False)
+    monkeypatch.delenv("IBASE_QDRANT_API_KEY", raising=False)
+    return load_job_runner_settings()
+
+
 def test_build_service_job_runner_runtime_wires_remote_adapters(monkeypatch):
     captured: dict[str, object] = {}
     repository = InMemoryIngestRepository()
@@ -39,8 +48,9 @@ def test_build_service_job_runner_runtime_wires_remote_adapters(monkeypatch):
         captured["database_url"] = database_url
         return lambda: InMemoryIngestUnitOfWork(repository)
 
-    def fake_writer_builder(qdrant_url: str, *, dense_embedder, sparse_embedder):
+    def fake_writer_builder(qdrant_url: str, *, qdrant_api_key, dense_embedder, sparse_embedder):
         captured["qdrant_url"] = qdrant_url
+        captured["qdrant_api_key"] = qdrant_api_key
         captured["dense_embedder"] = dense_embedder
         captured["sparse_embedder"] = sparse_embedder
         return projection_writer
@@ -68,6 +78,7 @@ def test_build_service_job_runner_runtime_wires_remote_adapters(monkeypatch):
     assert runtime.settings is settings
     assert captured["database_url"] == settings.database_url
     assert captured["qdrant_url"] == settings.qdrant_url
+    assert captured["qdrant_api_key"] == settings.qdrant_api_key
     assert captured["dense_embedder"] is dense_embedder
     assert captured["sparse_embedder"] is sparse_embedder
     assert runtime.sync_service.projection_writer is projection_writer
@@ -115,12 +126,10 @@ def test_create_job_runner_runtime_loads_settings_and_configures_logging(monkeyp
     assert captured["sparse_embedder"] is sparse_embedder
 
 
-def test_build_default_dense_embedder_uses_settings_and_known_vector_size():
-    settings = load_job_runner_settings().__class__(
-        **{
-            **load_job_runner_settings().__dict__,
-            "dense_embedding_api_key": "secret",
-        }
+def test_build_default_dense_embedder_uses_settings_and_known_vector_size(monkeypatch, tmp_path):
+    settings = replace(
+        _isolated_job_runner_settings(monkeypatch, tmp_path),
+        dense_embedding_api_key="secret",
     )
 
     embedder = job_runner_bootstrap.build_default_dense_embedder(settings)
@@ -131,13 +140,15 @@ def test_build_default_dense_embedder_uses_settings_and_known_vector_size():
     assert embedder.vector_size == 3072
 
 
-def test_build_default_dense_embedder_requires_api_key():
+def test_build_default_dense_embedder_requires_api_key(monkeypatch, tmp_path):
+    settings = _isolated_job_runner_settings(monkeypatch, tmp_path)
+
     with pytest.raises(DenseEmbeddingConfigurationError, match="IBASE_DENSE_EMBEDDING_API_KEY"):
-        job_runner_bootstrap.build_default_dense_embedder(load_job_runner_settings())
+        job_runner_bootstrap.build_default_dense_embedder(settings)
 
 
-def test_build_default_sparse_embedder_supports_bm25_v1():
-    settings = load_job_runner_settings()
+def test_build_default_sparse_embedder_supports_bm25_v1(monkeypatch, tmp_path):
+    settings = _isolated_job_runner_settings(monkeypatch, tmp_path)
 
     embedder = job_runner_bootstrap.build_default_sparse_embedder(settings)
 
@@ -145,12 +156,10 @@ def test_build_default_sparse_embedder_supports_bm25_v1():
     assert embedder.max_features == settings.sparse_max_features
 
 
-def test_build_default_sparse_embedder_rejects_unknown_model():
-    settings = load_job_runner_settings().__class__(
-        **{
-            **load_job_runner_settings().__dict__,
-            "sparse_model": "splade-v1",
-        }
+def test_build_default_sparse_embedder_rejects_unknown_model(monkeypatch, tmp_path):
+    settings = replace(
+        _isolated_job_runner_settings(monkeypatch, tmp_path),
+        sparse_model="splade-v1",
     )
 
     with pytest.raises(SparseEmbeddingConfigurationError, match="unsupported sparse model"):

@@ -1,0 +1,17 @@
+[Unit]
+Description=iBase Gateway API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.openclaw/workspace/projects/ibase/.env
+WorkingDirectory=%h/.openclaw/workspace/projects/ibase
+ExecStart=%h/miniconda3/envs/ibase-test/bin/python scripts/run_gateway_api.py serve
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target

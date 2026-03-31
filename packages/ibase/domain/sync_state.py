@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from uuid import UUID, uuid5
 
 
 @dataclass(frozen=True)
@@ -51,12 +52,19 @@ class SyncStateRecord:
 
 
 EVIDENCE_COLLECTION_NAME = "ibase_evidence_chunks"
+EVIDENCE_POINT_ID_NAMESPACE = UUID("8d43f8aa-2474-4f41-8390-8421f6272952")
+
+
+def build_evidence_point_id(chunk_id: str) -> str:
+    """Derive the stable Qdrant-compatible UUID point id for one chunk."""
+
+    return str(uuid5(EVIDENCE_POINT_ID_NAMESPACE, chunk_id))
 
 
 def build_evidence_identity(chunk_id: str) -> SyncStateIdentity:
     """Build the canonical evidence collection identity for a chunk."""
     return SyncStateIdentity(
         collection_name=EVIDENCE_COLLECTION_NAME,
-        point_id=chunk_id,
+        point_id=build_evidence_point_id(chunk_id),
         chunk_id=chunk_id,
     )

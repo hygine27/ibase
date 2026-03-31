@@ -122,6 +122,7 @@ class QdrantProjectionWriter:
 def build_qdrant_projection_writer(
     qdrant_url: str,
     *,
+    qdrant_api_key: str | None = None,
     dense_embedder: DenseEmbedder,
     sparse_embedder: SparseEmbedder,
     client: Any | None = None,
@@ -130,7 +131,7 @@ def build_qdrant_projection_writer(
 
     if client is None:
         QdrantClient, _models = _import_qdrant()
-        client = QdrantClient(url=qdrant_url)
+        client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key)
     return QdrantProjectionWriter(
         client=client,
         dense_embedder=dense_embedder,

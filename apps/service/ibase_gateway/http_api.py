@@ -19,15 +19,15 @@ class MissingGatewayApiDependencyError(ImportError):
     """Raised when FastAPI is unavailable on the remote service host."""
 
 
-def _import_fastapi() -> tuple[Any, type[Exception], Any, Any]:
+def _import_fastapi() -> tuple[Any, type[Exception], Any, Any, Any]:
     try:
-        from fastapi import FastAPI, Header, HTTPException, status
+        from fastapi import Body, FastAPI, Header, HTTPException, status
     except ImportError as exc:
         raise MissingGatewayApiDependencyError(
             "fastapi is required for the iBase gateway HTTP adapter; "
             "install remote service dependencies with `pip install .[service]`."
         ) from exc
-    return FastAPI, HTTPException, status, Header
+    return FastAPI, HTTPException, status, Header, Body
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ def map_ingest_exception(exc: Exception) -> GatewayHttpError:
 def create_gateway_http_app(runtime: GatewayRuntime) -> Any:
     """Build the remote FastAPI app lazily from a wired runtime."""
 
-    FastAPI, HTTPException, status, Header = _import_fastapi()
+    FastAPI, HTTPException, status, Header, Body = _import_fastapi()
     app = FastAPI(title="iBase Gateway", version="0.1.0")
 
     def _raise_unauthorized(detail: str) -> None:
@@ -77,7 +77,7 @@ def create_gateway_http_app(runtime: GatewayRuntime) -> Any:
 
     @app.post("/v1/ingest/chunks")
     async def ingest_chunk(
-        payload: object,
+        payload: object = Body(...),
         x_ibase_api_key: str | None = Header(default=None),
     ) -> dict[str, Any]:
         try:
@@ -94,7 +94,7 @@ def create_gateway_http_app(runtime: GatewayRuntime) -> Any:
 
     @app.post("/v1/ingest/chunks:batch")
     async def ingest_chunk_batch(
-        payload: object,
+        payload: object = Body(...),
         x_ibase_api_key: str | None = Header(default=None),
     ) -> dict[str, Any]:
         try:

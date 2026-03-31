@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 from ibase.contracts.ingest import ChunkRecord, DocumentRecord
-from ibase.domain.sync_state import EVIDENCE_COLLECTION_NAME
+from ibase.domain.sync_state import EVIDENCE_COLLECTION_NAME, build_evidence_identity
 
 from .payloads import ChunkEntityProjection, EvidencePayload, build_evidence_payload
 from .sparse_text import build_dense_text_projection, build_sparse_text_projection
@@ -89,6 +89,7 @@ def build_chunk_projection(
     recipe: ProjectionRecipe,
 ) -> ChunkProjection:
     """Build the deterministic projection input for one chunk."""
+    identity = build_evidence_identity(chunk.chunk_id)
     payload = build_evidence_payload(document, chunk, entity_projection)
     dense_text_projection = build_dense_text_projection(chunk.title, chunk.text)
     sparse_text_projection = build_sparse_text_projection(
@@ -98,7 +99,7 @@ def build_chunk_projection(
     )
     projection_hash = compute_projection_hash(
         collection_name=recipe.collection_name,
-        point_id=chunk.chunk_id,
+        point_id=identity.point_id,
         payload=payload,
         chunk_version=chunk.chunk_version,
         dense_model=recipe.dense_model,
@@ -108,7 +109,7 @@ def build_chunk_projection(
     )
     return ChunkProjection(
         collection_name=recipe.collection_name,
-        point_id=chunk.chunk_id,
+        point_id=identity.point_id,
         payload=payload,
         dense_text_projection=dense_text_projection,
         sparse_text_projection=sparse_text_projection,

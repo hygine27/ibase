@@ -1,5 +1,10 @@
 """Job runner services for iBase."""
 
+from .audit import (
+    build_failed_pipeline_run,
+    build_running_pipeline_run,
+    build_succeeded_pipeline_run,
+)
 from .claim import (
     CHUNK_MISSING_ERROR_CODE,
     DOCUMENT_MISSING_ERROR_CODE,
@@ -68,8 +73,11 @@ __all__ = [
     "SyncUnitOfWork",
     "SyncTaskDecodeError",
     "SyncWorkRepository",
+    "build_failed_pipeline_run",
     "build_claimed_sync_state",
     "build_failed_sync_state",
+    "build_running_pipeline_run",
+    "build_succeeded_pipeline_run",
     "build_synced_sync_state",
     "decode_sync_chunk_task_message",
     "encode_sync_attempt_result",

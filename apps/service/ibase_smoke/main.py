@@ -93,9 +93,9 @@ def _check_redis(redis_url: str) -> dict[str, Any]:
     return {"ok": bool(client.ping()), "redis_url": redis_url}
 
 
-def _check_qdrant(qdrant_url: str) -> dict[str, Any]:
+def _check_qdrant(qdrant_url: str, *, api_key: str | None = None) -> dict[str, Any]:
     QdrantClient = _import_qdrant()
-    client = QdrantClient(url=qdrant_url)
+    client = QdrantClient(url=qdrant_url, api_key=api_key)
     collections = client.get_collections()
     return {
         "ok": True,
@@ -149,7 +149,10 @@ def run_smoke_checks(*, skip_schema_bootstrap: bool = False) -> dict[str, Any]:
         "schema_bootstrap": schema_summary,
         "postgres": _check_postgres(gateway_settings.database_url),
         "redis": _check_redis(gateway_settings.redis_url),
-        "qdrant": _check_qdrant(gateway_settings.qdrant_url),
+        "qdrant": _check_qdrant(
+            gateway_settings.qdrant_url,
+            api_key=gateway_settings.qdrant_api_key,
+        ),
         "runtime_wiring": _check_runtime_wiring(),
     }
     summary["ok"] = all(

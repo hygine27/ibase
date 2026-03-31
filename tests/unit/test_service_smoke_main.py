@@ -25,6 +25,7 @@ def test_run_smoke_checks_runs_all_checks(monkeypatch):
                 "database_url": "postgresql://db/ibase",
                 "redis_url": "redis://redis/0",
                 "qdrant_url": "http://qdrant:6333",
+                "qdrant_api_key": "secret-key",
                 "log_level": "INFO",
             },
         )(),
@@ -54,7 +55,7 @@ def test_run_smoke_checks_runs_all_checks(monkeypatch):
     monkeypatch.setattr(
         smoke_main,
         "_check_qdrant",
-        lambda qdrant_url: calls.append(("qdrant", qdrant_url))
+        lambda qdrant_url, *, api_key=None: calls.append(("qdrant", (qdrant_url, api_key)))
         or {"ok": True},
     )
     monkeypatch.setattr(
@@ -78,7 +79,7 @@ def test_run_smoke_checks_runs_all_checks(monkeypatch):
         ("schema", "postgresql://db/ibase"),
         ("postgres", "postgresql://db/ibase"),
         ("redis", "redis://redis/0"),
-        ("qdrant", "http://qdrant:6333"),
+        ("qdrant", ("http://qdrant:6333", "secret-key")),
         ("runtime", None),
     ]
 
@@ -95,6 +96,7 @@ def test_run_smoke_checks_can_skip_schema_bootstrap(monkeypatch):
                 "database_url": "postgresql://db/ibase",
                 "redis_url": "redis://redis/0",
                 "qdrant_url": "http://qdrant:6333",
+                "qdrant_api_key": "secret-key",
                 "log_level": "INFO",
             },
         )(),
@@ -112,7 +114,7 @@ def test_run_smoke_checks_can_skip_schema_bootstrap(monkeypatch):
     monkeypatch.setattr(
         smoke_main,
         "_check_qdrant",
-        lambda qdrant_url: {"ok": True},
+        lambda qdrant_url, *, api_key=None: {"ok": True},
     )
     monkeypatch.setattr(
         smoke_main,

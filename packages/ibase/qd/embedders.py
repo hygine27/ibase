@@ -23,6 +23,11 @@ _KNOWN_DENSE_VECTOR_SIZES = {
     "text-embedding-3-large": 3072,
     "text-embedding-3-small": 1536,
     "text-embedding-ada-002": 1536,
+    "openai/text-embedding-3-large": 3072,
+    "openai/text-embedding-3-small": 1536,
+    "openai/text-embedding-ada-002": 1536,
+    "baai/bge-m3": 1024,
+    "BAAI/bge-m3": 1024,
 }
 
 
@@ -69,6 +74,7 @@ class OpenAICompatibleDenseEmbedder(DenseEmbedder):
         payload: dict[str, Any] = {
             "model": self.model,
             "input": text,
+            "encoding_format": "float",
         }
         if self.dimensions is not None:
             payload["dimensions"] = self.dimensions
@@ -96,6 +102,15 @@ class OpenAICompatibleDenseEmbedder(DenseEmbedder):
                 f"dense embedding request failed: {exc.reason}"
             ) from exc
 
+        error = data.get("error") if isinstance(data, dict) else None
+        if error is not None:
+            if isinstance(error, dict):
+                message = error.get("message") or json.dumps(error, ensure_ascii=True)
+            else:
+                message = str(error)
+            raise DenseEmbeddingRequestError(
+                f"dense embedding provider returned an error: {message}"
+            )
         try:
             vector = data["data"][0]["embedding"]
         except (KeyError, IndexError, TypeError) as exc:
@@ -137,9 +152,9 @@ def _iter_sparse_tokens(text: str) -> tuple[str, ...]:
     return tuple(tokens)
 
 
-def _stable_sparse_index(token: str) -> int:
+def _stable_sparse_index(token: str, *, max_features: int) -> int:
     digest = hashlib.sha256(token.encode("utf-8")).digest()
-    return int.from_bytes(digest[:8], "big", signed=False)
+    return int.from_bytes(digest[:8], "big", signed=False) % max_features
 
 
 @dataclass(frozen=True)
@@ -147,6 +162,10 @@ class HashingSparseEmbedder(SparseEmbedder):
     """Deterministic lexical sparse embedder for service-side indexing."""
 
     max_features: int = 256
+
+    def __post_init__(self) -> None:
+        if self.max_features <= 0:
+            raise ValueError("max_features must be a positive integer")
 
     def embed(self, text: str) -> SparseEmbedding:
         counts = Counter(_iter_sparse_tokens(text))
@@ -159,7 +178,7 @@ class HashingSparseEmbedder(SparseEmbedder):
         )[: self.max_features]
         merged: dict[int, float] = {}
         for token, frequency in ranked_tokens:
-            index = _stable_sparse_index(token)
+            index = _stable_sparse_index(token, max_features=self.max_features)
             merged[index] = merged.get(index, 0.0) + (1.0 + math.log(float(frequency)))
 
         ordered = sorted(merged.items())
@@ -167,4 +186,3 @@ class HashingSparseEmbedder(SparseEmbedder):
             indices=tuple(index for index, _weight in ordered),
             values=tuple(weight for _index, weight in ordered),
         )
-

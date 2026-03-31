@@ -13,7 +13,7 @@ from ibase.contracts import (
     EntityRelationRecord,
     RequestMetadata,
 )
-from ibase.domain import PipelineRunStatus
+from ibase.domain import PipelineRunStatus, build_evidence_identity
 from ibase.domain.sync_state import SyncStatus
 from ibase.gw import GatewayIngestService, InMemorySyncTaskQueue
 from ibase.jr import (
@@ -167,7 +167,7 @@ def test_sync_chunk_claims_enqueued_state_writes_projection_and_marks_synced():
     assert state.lock_version == 1
     assert state.synced_projection_hash == state.projection_hash
     assert state.retry_count == 0
-    assert writer.projections[0].point_id == "chunk-001"
+    assert writer.projections[0].point_id == build_evidence_identity("chunk-001").point_id
     assert run.status == PipelineRunStatus.SUCCEEDED
     assert run.output_version == state.projection_hash
 
@@ -228,3 +228,55 @@ def test_sync_chunk_skips_unclaimable_synced_state():
     assert result.status == SyncAttemptStatus.SKIPPED
     assert result.error_code == "sync_state_not_claimable"
     assert writer.projections == []
+
+
+def test_sync_chunk_retries_claim_when_state_moves_from_pending_to_enqueued():
+    class PendingToEnqueuedRepository(InMemoryIngestRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pending_flip_done = False
+
+        def get_sync_state(self, chunk_id: str):  # type: ignore[override]
+            current = super().get_sync_state(chunk_id)
+            if (
+                not self.pending_flip_done
+                and current is not None
+                and current.sync_status == SyncStatus.PENDING
+            ):
+                self.pending_flip_done = True
+                self.sync_states[chunk_id] = replace(
+                    current,
+                    sync_status=SyncStatus.ENQUEUED,
+                )
+                return current
+            return current
+
+    repository = PendingToEnqueuedRepository()
+    gateway_service = GatewayIngestService(
+        unit_of_work_factory=lambda: InMemoryIngestUnitOfWork(repository),
+        task_queue=InMemorySyncTaskQueue(),
+        projection_recipe=ProjectionRecipe(
+            dense_model="dense-v1",
+            sparse_model="sparse-v1",
+        ),
+        clock=lambda: datetime(2026, 3, 29, 12, 0, tzinfo=timezone.utc),
+    )
+    gateway_service.ingest_chunk(_build_request())
+    repository.upsert_sync_state(
+        replace(
+            repository.get_sync_state("chunk-001"),
+            sync_status=SyncStatus.PENDING,
+            lock_version=0,
+            last_enqueued_at=None,
+        )
+    )
+    service, writer = _build_sync_service(repository)
+
+    result = service.sync_chunk(SyncChunkTaskMessage(chunk_id="chunk-001"))
+
+    state = repository.get_sync_state("chunk-001")
+    assert result.status == SyncAttemptStatus.SYNCED
+    assert state.sync_status == SyncStatus.SYNCED
+    assert state.lock_version == 1
+    assert repository.pending_flip_done is True
+    assert writer.projections[0].point_id == build_evidence_identity("chunk-001").point_id

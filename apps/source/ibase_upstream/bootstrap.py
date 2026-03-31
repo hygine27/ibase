@@ -16,6 +16,7 @@ def build_source_runtime(settings: SourceAppSettings) -> UpstreamRuntime:
         client=GatewayPushClient(
             base_url=settings.gateway_base_url,
             api_key=settings.gateway_api_key,
+            timeout_seconds=settings.push_timeout_seconds,
         ),
     )
 
