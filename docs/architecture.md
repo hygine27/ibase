@@ -1,9 +1,9 @@
 # iBase Architecture
 
-日期：2026-03-28  
-状态：初稿  
+日期：2026-04-11  
+状态：修订稿  
 目标读者：后续在 `systems/ibase` 上继续设计和实现的人  
-关注重点：如何将非结构化文档，例如情报、研报、一页纸，转换为可反复查询、可回溯引用、可被上层应用复用的 `chunk`
+关注重点：如何将非结构化文档，例如情报、研报、一页纸，转换为可反复查询、可回溯引用、可被上层应用复用的 `chunk`，并在其上持续编译公司、行业、概念等 understanding objects
 
 ## 1. 文档定位
 
@@ -222,9 +222,67 @@ artifact 例子：
 - 重排
 - bundle 输出
 
-### 5.7 系统架构图
+### 5.7 逻辑架构：Source -> Evidence Base -> Compilation
 
-先固定两条路径，而不是继续用一张图同时表达写入流和查询流。
+当前阶段，`iBase` 的主目标不是提供一个通用 truth serving API，而是：
+
+- 从 `Source` 持续接收和处理原始资料
+- 在 `Evidence Base` 中沉淀可回溯、可校正的 canonical truth
+- 在 `Compilation` 中持续输出公司、行业、概念等 understanding objects
+
+这里的 `Compilation` 当前主要输出 profile，但未来不限制为 profile。
+
+逻辑架构如下：
+
+```text
+Source
+  -> Evidence Base
+  -> Compilation
+```
+
+更细的职责边界如下：
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Source                                                      │
+│ raw files / notes / reports / meetings / market intelligence│
+│ parse / normalize / extraction units / chunking / enrich    │
+└──────────────────────────────┬───────────────────────────────┘
+                               v
+┌──────────────────────────────────────────────────────────────┐
+│ Evidence Base                                               │
+│ canonical persistence and replayable evidence base          │
+│-------------------------------------------------------------│
+│ documents / artifacts / extraction_units / chunks           │
+│ entity_registry / aliases / lineage                         │
+│ claim_keys / assertion_records / fact_states                │
+│ snapshot_tokens / review_items / human_corrections          │
+│ retrieval projection is a derived sidecar of Evidence Base  │
+└──────────────────────────────┬───────────────────────────────┘
+                               v
+┌──────────────────────────────────────────────────────────────┐
+│ Compilation                                                 │
+│ truth-backed understanding compilation                      │
+│-------------------------------------------------------------│
+│ entity understanding / claim normalization                  │
+│ adjudication / fact_state transition                        │
+│ profile projection / timeline / change views                │
+│ stale marking / rebuild orchestration                       │
+│ company / industry / concept understanding outputs          │
+└──────────────────────────────────────────────────────────────┘
+```
+
+这张逻辑图对应五条判断：
+
+- `Source` 不是 authority，它是 canonical evidence 的上游输入域。
+- `Evidence Base` 是正式 authority，review、correction、replay 都必须落在这一层。
+- `Compilation` 消费 `Evidence Base`，但不反向成为 authority。
+- `Qdrant` projection 不单独升成一级 layer，它是 `Evidence Base` 的派生 sidecar。
+- 当前阶段不把 `Serving` 升成一级架构层，API/query surface 属于后续能力，不是主目标。
+
+### 5.8 运行时路径图
+
+先固定两条运行时路径，而不是继续用一张图同时表达写入流和查询流。
 
 #### Write Path
 
@@ -271,7 +329,7 @@ Note:
 ┌──────────────────┐   ┌──────────────────────┐
 │ [IB-PG]          │   │ Redis / Celery       │
 │ PostgreSQL       │   │ Broker               │
-│ System of Record │   └──────────┬───────────┘
+│ Evidence Base    │   └──────────┬───────────┘
 │ - documents      │              │ (5) consume task
 │ - artifacts      │              ▼
 │ - extraction_    │   ┌──────────────────────┐
@@ -353,7 +411,7 @@ Note:
 ┌──────────────────┐   ┌──────────────────┐
 │ [IB-QD] Qdrant   │   │ [IB-PG]          │
 │ Single Instance  │   │ PostgreSQL       │
-│ Collections:     │   │ System of Record │
+│ Collections:     │   │ Evidence Base    │
 │ - ibase_evidence_│   │ - chunks         │
 │   chunks         │   │ - citation_anchor│
 │ - mem0_user_     │   │ - entity_        │
@@ -373,59 +431,139 @@ Note:
 └──────────────────┘
 ```
 
-#### 三层关系图：证据层 / 记忆层 / 消费层
+#### 三层关系图：Source / Evidence Base / Compilation
 
 下面这张图专门回答一个容易混淆的问题：
 
-- `Evidence Layer` 负责“事实是什么”
-- `Memory Layer` 负责“当前用户或 agent 的上下文是什么”
-- `Consumer Layer` 负责“谁来消费 bundle 并继续完成任务”
+- `Source` 负责“资料从哪里来、如何被切成 chunk”
+- `Evidence Base` 负责“正式 authority 在哪里”
+- `Compilation` 负责“如何把 authority 编译成当前理解对象”
 
 ```mermaid
 flowchart TB
-    subgraph C[Consumer Layer 消费层]
-        OC[OpenClaw]
-        CP[company-profile]
-        APP[主题卡 / 事件卡 / 其他应用]
+    subgraph S[Source]
+        RAW[Raw files / notes / reports]
+        UP[Parse / normalize / extraction units / chunking]
     end
 
-    GW[IB-GW iBase Gateway\n统一访问边界]
-
-    subgraph E[Evidence Layer 证据层]
-        PG[IB-PG PostgreSQL\n权威事实:\ndocuments / artifacts / chunks /\nentity_relations / audit]
-        QD[IB-QD Qdrant\n检索投影:\nibase_evidence_chunks]
-        RAW[Raw Source / Artifact Store\n原文与大体积 artifact]
+    subgraph E[Evidence Base]
+        PG[PostgreSQL\ncanonical evidence base]
+        QD[Qdrant\nretrieval projection sidecar]
+        RV[Review / Correction]
     end
 
-    subgraph M[Memory Layer 记忆层]
-        MEM[IB-MEM / Mem0\n用户偏好 / agent 连续上下文]
-        MQD[Qdrant memory collections\nmem0_user_memory /\nmem0_agent_memory]
+    subgraph C[Compilation]
+        EU[Entity understanding]
+        ADJ[Adjudication / fact_state transition]
+        PROF[Profiles / timeline / change views]
     end
 
-    OC -->|retrieval / context request| GW
-    CP -->|retrieval / context request| GW
-    APP -->|retrieval / context request| GW
-
-    GW -->|先查候选 chunk_id| QD
-    GW -->|回填权威 metadata / citation| PG
-    GW -->|必要时回溯原文 / artifact| RAW
-    GW -.可选 sidecar enrichment.-> MEM
-    MEM --> MQD
-
-    GW -->|返回 retrieval_bundle / context bundle| OC
-    GW -->|返回 retrieval_bundle / context bundle| CP
-    GW -->|返回 retrieval_bundle / context bundle| APP
+    RAW --> UP
+    UP --> PG
+    PG --> QD
+    PG --> RV
+    PG --> EU
+    EU --> ADJ
+    ADJ --> PROF
 ```
 
-这张图对应五条冻结判断：
+这张图对应四条冻结判断：
 
-- 消费层只通过 `IB-GW` 访问资料能力，不直接访问 `PostgreSQL`、`Qdrant`、`Mem0`。
-- `Evidence Layer` 决定企业研究证据的 authority，`Memory Layer` 不得覆盖 `chunk`、`citation_anchor`、`entity_relation` 等正式事实。
-- `Memory Layer` 只补充偏好、会话连续性、agent context；它是 sidecar enrichment，不是 evidence truth。
-- `Mem0` 不可用时，系统最多少一层 memory context，不能改变 evidence 主链的成功语义。
-- `Qdrant` 中的 evidence collection 与 memory collections 必须逻辑隔离，不能混成一套统一检索 truth。
+- `Source` 不等于 authority。
+- `Evidence Base` 是 authority。
+- `Compilation` 是 truth-backed compilation，不是 truth 本身。
+- retrieval projection 依附于 `Evidence Base`，不单独升成一级 layer。
 
-### 5.8 正式技术边界
+#### vNext 运行时总览：在 Source / Evidence Base / Compilation 之上补齐对象
+
+上面的图描述的是当前已经冻结的基础资料主链。  
+`iBase vNext` 不推翻这条主链，而是在运行时组件上补齐 `Evidence Base` 和 `Compilation` 所需的对象与流程。
+
+当前阶段的主要新增对象是：
+
+- `claim_key`
+- `assertion_record`
+- `fact_state`
+- `profile_view`
+
+系统级总览如下：
+
+```text
+                              IBASE VNEXT
+
+        Raw Sources / Notes / Reports / Meetings / Market Intelligence
+                                   |
+                                   v
+                     +------------------------------+
+                     | [IB-UP] Upstream Processing  |
+                     | parse / extract / chunk      |
+                     | enrich / initial embedding   |
+                     +---------------+--------------+
+                                     |
+                                     v
+                     +------------------------------+
+                     | [IB-GW] Gateway              |
+                     | truth-first ingest           |
+                     | contract validation          |
+                     +---------------+--------------+
+                                     |
+                    +----------------+----------------+
+                    |                                 |
+                    v                                 v
+         +----------------------+          +----------------------+
+         | [IB-PG] PostgreSQL   |          | Redis / Celery       |
+         | Evidence Base Store  |          | Async Orchestration  |
+         |----------------------|          | Infrastructure       |
+         +----------+-----------+          +----------+-----------+
+         | documents            |                     |
+         | artifacts            |                     v
+         | extraction_units     |          +----------------------+
+         | chunks               |          | [IB-JR] Job Runner   |
+         | entity_registry      |          | projection / rebuild |
+         | claim_keys           |          | compilation jobs     |
+         | assertion_records    |          +----------+-----------+
+         | fact_states          |                     |
+         | snapshot_tokens      |                     |
+         | profile_views        |                     v
+         +----------+-----------+          +----------------------+
+                    |                      | [IB-QD] Qdrant       |
+                    |                      | Evidence Projection  |
+                    |                      | Store                |
+                    |                      +----------------------+
+                    v
+      +-----------------------------------------------------------+
+      | Compilation                                               |
+      |-----------------------------------------------------------|
+      | entity understanding                                      |
+      | claim normalization                                       |
+      | assertion extraction                                      |
+      | adjudication policy                                       |
+      | fact_state transition                                     |
+      | profile projection                                        |
+      | timeline/change projection                                |
+      | stale marking / rebuild                                   |
+      +-------------------------------+---------------------------+
+                                      |
+                                      v
+                    Company / Industry / Concept Outputs
+```
+
+这张图对应三条新增冻结判断：
+
+- `IB-PG` 不再只承载 `chunk` truth，也承载 `claim/assertion/fact_state/view` truth。
+- `IB-QD` 仍然主要承担 evidence retrieval projection，而不是成为 authority store。
+- `Compilation` 是建立在当前 write path 和 retrieval path 之上的扩展过程，不是另一套平行系统。
+
+命名约定：
+
+- `Source / Evidence Base / Compilation`
+  - 用于顶层逻辑边界
+- `Store` / `Infrastructure`
+  - 用于运行时存储或编排组件角色
+
+更细的对象模型、state machine、contract schema，统一以 [understanding-architecture-vnext-final.md](/home/yh/.openclaw/workspace/projects/ibase/docs/understanding-architecture-vnext-final.md) 为准。
+
+### 5.9 正式技术边界
 
 当前冻结的模块缩写如下，后续文档、日志、任务名、接口命名统一沿用这套编码：
 

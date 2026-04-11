@@ -2,7 +2,7 @@
 
 日期：2026-04-11  
 状态：finalized architecture draft  
-目标：为 `iBase` 提供一份可直接进入 schema / service / tool contract 设计的最终版架构文档  
+目标：为 `iBase` 提供一份可直接进入 schema / compilation contract 设计的最终版架构文档  
 依赖文档：[architecture.md](/home/yh/.openclaw/workspace/projects/ibase/docs/architecture.md) [domain-model.md](/home/yh/.openclaw/workspace/projects/ibase/docs/domain-model.md) [understanding-architecture-vnext.md](/home/yh/.openclaw/workspace/projects/ibase/docs/understanding-architecture-vnext.md)
 
 ## 1. Scope
@@ -12,7 +12,7 @@
 - foundations object model
 - truth write path
 - read models
-- query semantics
+- deferred interface semantics
 - key state machines
 - key contracts
 
@@ -29,6 +29,15 @@
 - contract first
 - policy versioned
 - replayable and auditable
+
+当前阶段优先级：
+
+- `Source -> Evidence Base -> Compilation`
+- 主交付是：
+  - `company_profile`
+  - `industry_profile`
+  - `concept_profile`
+- 通用 serving / query surface 不是当前阶段主交付，只保留 future-compatible contract
 
 ## 2. Architecture Summary
 
@@ -65,8 +74,7 @@ raw source
   -> assertion records
   -> adjudication policy
   -> fact_state
-  -> profile views / understanding bundle
-  -> query planning + tool execution
+  -> profile views and other compilation outputs
 ```
 
 ## 3. Foundations
@@ -1078,7 +1086,20 @@ bundle ready 条件：
 }
 ```
 
-## 6. Query Semantics
+## 6. Deferred Interface and Query Semantics
+
+这一章保留的是 future-compatible interface contract，不是当前阶段主交付。
+
+当前阶段：
+
+- 主目标是 compilation outputs
+- 不要求完整落地通用 truth/query serving surface
+- 如需实现，可先以 internal CLI / batch export 形式存在
+
+因此，本章内容的定位是：
+
+- future-compatible contract design
+- not current-phase blocking scope
 
 ### 6.1 Query Planning Layer
 
@@ -1489,7 +1510,26 @@ question: 中际旭创的核心风险是什么
 - profile rebuild 可运行
 - manual correction 可触发 stale -> rebuild
 
-### 10.5 Phase 5: Understanding Bundle and Query Planning
+### 10.5 Phase 5: Compilation Hardening and Review Operations
+
+交付物：
+
+- compilation observability hardening
+- review operations playbook
+- profile export / internal delivery path
+- stale rebuild stability improvements
+
+兼容要求：
+
+- 不要求开放完整 query/serving interface
+- 当前 compilation path 继续保持 internal-first
+
+完成标志：
+
+- profile build / rebuild / review path 稳定
+- correction propagation 和 review operations 可运行
+
+### 10.6 Phase 6: Deferred Interface Surface
 
 交付物：
 
@@ -1497,37 +1537,17 @@ question: 中际旭创的核心风险是什么
 - `query_plans`
 - `query_plan_steps`
 - planner policy validation
+- external serving surface if needed
 
 兼容要求：
 
-- 原子工具仍可单独调用
-- 上层 agent 可逐步迁移到 planning layer
+- 当前 compilation outputs 继续可独立运行
+- serving surface 只能建立在稳定 compilation path 之上
 
 完成标志：
 
-- 至少一个核心 intent class 可通过 query plan 跑通
+- 至少一个 deferred interface contract 可稳定落地
 - snapshot pinning 和 guardrails 生效
-
-### 10.6 Phase 6: Legacy Convergence and Decommission
-
-交付物：
-
-- compatibility views for legacy readers
-- deprecation checklist
-- old semantic path sunset plan
-
-兼容要求：
-
-- 只有在以下条件满足时，才允许废弃 legacy 主语义：
-  - new registry 覆盖核心实体集
-  - core fact families 已切到 `fact_states`
-  - profile consumers 已迁移
-  - planner/query contracts 已可替代旧组合调用
-
-完成标志：
-
-- `entities` / `entity_relations` 不再承担 canonical meaning
-- legacy readers 仅通过 compatibility view 访问
 
 ## 11. Deferred Decisions and Open Questions
 
@@ -1541,8 +1561,7 @@ final 文档不再删除未决问题，而是显式登记其状态。
 - `fact_state` state machine
 - `snapshot_token` 语义版本化
 - `editorial_overlay` precedence
-- `understanding_bundle` readiness contract
-- `query_plan` contract
+- current-phase compilation-first scope
 
 ### 11.2 Deferred But Explicit
 
@@ -1573,7 +1592,9 @@ final 文档不再删除未决问题，而是显式登记其状态。
 
 ## 12. Final Freeze
 
-本架构冻结以下 contracts：
+### 12.1 Current-Phase Frozen Contracts
+
+当前阶段冻结以下 contracts：
 
 - `entity`
 - `claim_key`
@@ -1584,6 +1605,11 @@ final 文档不再删除未决问题，而是显式登记其状态。
 - `editorial_overlay`
 - `snapshot_token`
 - `profile_view`
+
+### 12.2 Future-Facing Contracts
+
+以下 contract 保留为 future-compatible design，但不属于当前阶段主交付：
+
 - `understanding_bundle`
 - `query_plan`
 
